@@ -1,389 +1,423 @@
 'use strict';
-// All scenery is drawn on a pixel grid. The horizon, bridge and skyline
-// share one world space with the shells and their reflections.
-function makeCity(W,H,shore) {
-  const PI=Math.PI, S=H/500, slim=W/H<1.04;
-  let seed=713, rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
-  const r=(a,b)=>a+(b-a)*rnd(), int=(a,b)=>Math.floor(r(a,b)), pick=a=>a[int(0,a.length)], I=Math.round;
-  function layer(w=W,h=H) {
-    const el=document.createElement('canvas'); el.width=w;el.height=h;
-    return el.getContext('2d');
-  }
-  const sky=layer(), town=layer(), light=layer(), shadow=layer(), foreground=layer();
-  let c=sky;
-  const rect=(x,y,w,h,color,alpha=1)=>{
-    c.globalAlpha=alpha; c.fillStyle=color; c.fillRect(I(x),I(y),I(w)||1,I(h)||1);
-  };
-  function line(x,y,a,b,color,alpha=1,width=1) {
-    const n=Math.max(1,Math.abs(I(a-x)),Math.abs(I(b-y)));
-    for(let j=0;j<=n;j++)rect(x+j*(a-x)/n,y+j*(b-y)/n,width,width,color,alpha);
-  }
-  function grad(y1,y2,steps){
-    const g=c.createLinearGradient(0,y1,0,y2);
-    for(const [i,color] of steps)g.addColorStop(i,color);
-    return g;
-  }
-  function halo(x,y,w,h,color,brightness=1){
-    c.save();c.translate(x,y);c.scale(w,h);
-    const g=c.createRadialGradient(0,0,0,0,0,1);
-    g.addColorStop(0,color);g.addColorStop(.38,color+'75');g.addColorStop(1,color+'00');
-    c.fillStyle=g;c.globalAlpha=brightness;c.fillRect(-1,-1,2,2);c.restore();
-  }
-  const stars=[], lamps=[], beacons=[], ripples=[];
-  function neon(x,y,w,h,col,core=col,blur=5,strength=.26) {
-    rect(x,y,w,h,col);
-    if(core!==col)rect(x,y,w,h,core,.74);
-    const old=c;c=light;
-    if(w>h || h<3) {
-      rect(x-1,y-1,w+2,h+2,col,.23);
-      halo(x+w/2,y+h/2,w*.79+blur,h*.5+blur,col,strength);
-    } else {
-      rect(x-1,y-1,w+2,h+2,col,.18);
-      halo(x+w/2,y+h/2,w*.5+blur,h*.74+blur,col,strength);
-    }
-    c=old;
-  }
-  const pink='#ff329e', ice='#29eafa', violet='#a552ff', blue='#375bff', amber='#ffab68';
-  rect(0,0,W,H,grad(0,shore,[[0,'#05051d'],[.23,'#0b0c35'],[.5,'#201456'],[.69,'#45238b'],[.88,'#a245ab'],[1,'#ff77a8']]));
-  halo(.47*W,shore,W*.54,H*.33,'#ff5a9c',.58);
-  halo(.12*W,shore*.79,W*.29,H*.36,'#1544ef',.57);
-  halo(.88*W,shore*.85,W*.27,H*.33,'#4942ff',.45);
-  // Thin, wind-stretched banks of clouds with stepped pixel edges.
-  const grid=Float32Array.from({length:65536},rnd);
-  const val=(x,y)=>grid[(x&255)+((y&255)<<8)];
-  function noise(x,y){
-    let i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j;
-    a=a*a*(3-2*a);b=b*b*(3-2*b);
-    return ((1-a)*val(i,j)+a*val(i+1,j))*(1-b)+((1-a)*val(i,j+1)+a*val(i+1,j+1))*b;
-  }
-  for(let y=I(.22*H);y<shore;y++){
-    let v=y/H;
-    for(let x=0;x<W;x+=2){
-      let u=x/85, f=y/13+x*.0014;
-      let k=noise(u,f)*.54+noise(u*2,f*2)*.26+noise(u*5,f*5)*.14+noise(u*18,f*13)*.06;
-      let a=k-.69+(v-.35)*.38+.16*Math.abs(x/W-.5);
-      if(a>.02)rect(x,y,2,1,v>.56?'#ff86c1':'#7844cb',Math.min(.35,Math.ceil(a*19)*.05));
-      else if(a<-.29&&y>H*.34)rect(x,y,2,1,'#160d50',.15);
-    }
-  }
-  for(let i=0;i<W*H/405;i++){
-    const x=int(0,W),y=int(0,shore*.89), b=rnd()**3, color=pick(['#b3caff','#e0cdfa','#feacfa','#a0c7ff']);
-    rect(x,y,1,1,color,.19+b*.65);
-    if(b>.83){
-      halo(x,y,3,3,color,.21);
-      if(rnd()<.22){rect(x-1,y,3,1,color,.61);rect(x,y-1,1,3,color,.61);rect(x,y,1,1,'#ffffff')}
-      stars.push([x,y,r(0,7)]);
-    }
-  }
-  // A small crescent over the eastern bank.
-  const mx=I(W*(slim?.85:.865)),my=I(H*(slim?.159:.179)),mr=I(H*(slim?.024:.029));
-  halo(mx,my,mr*3.7,mr*3.7,'#9a79ff',.36);halo(mx,my,mr*1.75,mr*1.75,'#aa92ff',.38);
-  for(let j=-mr;j<=mr;j++)for(let i=-mr;i<=mr;i++){
-    if(i*i+j*j<mr*mr&&(i-mr*.49)**2+(j+mr*.35)**2>(mr*.91)**2)
-      rect(mx+i,my+j,1,1,j>mr*.71?'#ffd9ee':'#fff4dd');
-  }
-  c.globalAlpha=1;
-  c=town;
-  const dark='#080921';
-  // Receding districts. Lighting density, hue and contrast vary with distance.
-  for(let depth=0;depth<3;depth++){
-    let x=-4;
-    while(x<W){
-      const w=int(4+depth,14+depth*4), dist=Math.abs(x/W-.5)*2;
-      let h=I((r(27,74)-depth*5)*(0.75+dist*.6)*S), y=shore-h;
-      let col=[pick(['#8142a3','#773fa4','#633699']),pick(['#50278b','#553097','#4b288a']),pick(['#291871','#34217b','#362077'])][depth];
-      rect(x,y,w,h,col);
-      if(rnd()<.6)rect(x+w*.2,y-int(2,8),w*.52,10,col);
-      if(rnd()<.4){rect(x+2,y-9,1,10,col);rect(x+2,y-10,1,1,'#ff9eaf')}
-      for(let j=1;j<h;j+=int(2,4)){
-        for(let i=1;i<w-1;i+=3)if(rnd()<.48)rect(x+i,y+j,1,1,pick(['#ff96cb','#bf7be4','#93c5fc']),r(.14,.67));
+
+function dice(seed){
+  return (a=0,b=1)=>a+(b-a)*((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+}
+
+// RGB stores light leaking out of the offices. Alpha is the glass mask.
+// A shared floor plan keeps neighbouring bays on curved walls in alignment.
+function officeLights(){
+  const surface=document.createElement('canvas'),r=dice(181);
+  surface.width=surface.height=2048;
+  const c=surface.getContext('2d');
+  for(let y=0;y<2048;y+=32){
+    const occupancy=r()**1.7*.77+.08;
+    let on,shade,b,blind;
+    for(let x=0;x<2048;x+=16){
+      if(x===0||r()<.52){
+        on=r()<occupancy;
+        b=on?r(.35,1):r(.004,.06);
+        shade=r()<.18?'#ffbb78':r()<.4?'#fff0cf':r()<.5?'#caecff':'#ecf7ff';
+        blind=r()<.28?r(3,17):0;
       }
-      x+=w+int(-1,3);
-    }
-  }
-  const palette=[
-    [blue,'#74bcff','#4881ff','#3b56bb','#94e0ff'],
-    [pink,'#ff9bd5','#da47bf','#8b4aaf','#ffce9a'],
-    [ice,'#acfff9','#45c5f8','#426dde','#d8f7ff'],
-    [violet,'#e1b6ff','#a56bfc','#524afa','#ff9dfc']
-  ];
-  function mast(x,y,h,beacon=true){
-    x=I(x);y=I(y);h=I(h);
-    rect(x-1,y-I(.57*h),3,I(h*.57),dark);
-    rect(x,y-h,1,h,'#52407b');
-    rect(x,y-h*.65,1,2,'#ffc5cf');
-    if(beacon){neon(x,y-h,1,1,'#ff1749','#ff6286',4);beacons.push([x,y-h,r(0,6)])}
-  }
-  function block(x,y,w,h,theme,kind,far=false,trim=true){
-    x=I(x);y=I(y);w=I(w);h=I(h);
-    let [accent,frost,lit,cool,hot]=palette[theme];
-    let side=I(w*r(.19,.36));
-    const base=far?pick(['#181453','#171359','#221455']):pick(['#070626','#090b2f','#0c0c36','#0b0b2a']);
-    rect(x,y,w,h,base);
-    rect(x+1,y+1,w-side-1,h-1,grad(y,y+h,[[0,cool+'65'],[.46,cool+'24'],[1,cool+'08']]));
-    rect(x+w-side,y,side,h,'#060824',.63);
-    rect(x,y,w,1,lit,.72);
-    rect(x,y,1,h,cool,.74);
-    rect(x+w-side-1,y,1,h,lit,.41);
-    let step=kind===0?3:kind===1?4:kind===2?5:4;
-    let start=int(2,5);
-    for(let j=start;j<h-1;j+=step){
-      let row=rnd(), cap=kind===0?1:kind===2?2:int(1,3);
-      if(kind===0||kind===3)rect(x+1,y+j,w-2,1,cool,.26);
-      if(row<.09)continue;
-      const space=kind===1?3:kind===2?4:3;
-      for(let i=2;i<w-1;i+=space){
-        if(i===w-side-1)continue;
-        let a=rnd();
-        let tone=a<.35?cool:a<.68?lit:a<.83?frost:a<.95?hot:'#ffbc76';
-        let bw=kind===1?1:2;
-        if(row>.89&&i<w-side)tone=lit;
-        let strength=r(.36,1)*(i>=w-side?.62:1)*(far?.79:1);
-        if(rnd()>(row>.9?.15:.58)){
-          rect(x+i,y+j,bw,cap,tone,strength);
-          if(strength>.74&&rnd()<.12)lamps.push([x+i,y+j,tone,r(0,6)]);
-        }else rect(x+i,y+j,bw,cap,cool,.17);
+      c.fillStyle='#03070d';c.globalAlpha=r(.76,.98);
+      c.fillRect(x+1,y+2,14,24);
+      c.globalAlpha=b*r(.48,1);
+      c.fillStyle=shade;c.fillRect(x+1,y+6,13,20-blind);
+      if(!on)continue;
+      c.globalAlpha=.7*b;
+      c.fillStyle='#fff6df';c.fillRect(x+1,y+19-blind,13,r(2,5));
+      c.fillStyle='#120f18';
+      c.fillRect(x+1,y+3,14,r(2,8));
+      if(r()<.44)c.fillRect(x+Math.floor(r(2,10)),y+2,Math.floor(r(2,6)),r(6,18));
+      if(r()<.31)c.fillRect(x+7,y+2,1,24);
+      if(r()<.27){
+        c.fillStyle='#c5f6ff';c.globalAlpha=.75;
+        c.fillRect(x+4,y+8,6,3);
       }
     }
-    if(trim){
-      if(kind===0||kind===3){
-        neon(x,y+1,w-side,1,accent,frost,4);
-        if(h>52)neon(x,y+5,w-side,1,accent,lit);
-      }else{
-        neon(x+w-side-1,y,1,h,accent,frost,4);
-        neon(x,y,w-side,1,accent,frost,5);
-        if(kind===2)neon(x+1,y,1,h,accent,lit,4);
+  }
+  return surface;
+}
+function makeCity(){
+  const mesh=[],wires=[],leds=[],r=dice(447),tau=Math.PI*2;
+  const ink=[.009,.014,.038], steel=[.037,.052,.105],ice=[.12,.79,1],rose=[1,.105,.408],
+    peach=[1,.49,.21],gold=[1,.78,.46],violet=[.52,.23,1],snow=[.81,.91,1];
+  const mul=(c,m)=>c.map(v=>v*m),choose=a=>a[Math.floor(r(0,a.length))];
+  const neon=[ice,rose,violet,[.13,.35,1],gold,snow];
+  function quad(a,b,c,d,color,win=0,w=0,h=0,u=0,v=0){
+    const V=(p,i,j)=>mesh.push(...p,...color,u+i/128,v+j/64,win);
+    V(a,0,0);V(b,w,0);V(c,w,h);V(a,0,0);V(c,w,h);V(d,0,h);
+  }
+  function beam(a,b,c,width=1,power=1,style=0){
+    wires.push(...a,...b,...c,width,power,style);
+  }
+  function lamp(p,c,radius=2,power=1){
+    beam(p,p,c,radius,power,1);beam(p,p,c,radius*5.4,power*.18,2);
+  }
+  function luminous(a,b,c,size,power=1){
+    beam(a,b,c,size,power);beam(a,b,c,size*4,.18*power);beam(a,b,c,size*12,.038*power);
+  }
+  function chase(a,b,c,size,power,mode=4,route){
+    const target=route?leds:wires;
+    function layer(width,level){
+      target.push(...a,...b,...c,width,level,mode);
+      if(route)target.push(...route);
+    }
+    layer(size,power);layer(size*4,power*.22);layer(size*13,power*.047);
+  }
+  // Store unwrapped arrival times along a strip. Phase and delay are in
+  // cycles; a continuous path keeps the same delay through all its joints.
+  const trail=5,wash=6,pair=7,sliver=8;
+  function lightRun(style,seconds,rest,phase){
+    const period=Math.abs(seconds)+rest;
+    const arrival=u=>(seconds<0?1-u:u)*Math.abs(seconds)/period-phase;
+    return (a,b,c,size,power,from,to,delay=0)=>{
+      chase(a,b,c,size,power,style,[arrival(from)+delay,arrival(to)+delay,1/period]);
+    };
+  }
+  function box(x,y,z,w,h,d,color){
+    const a=x-w/2,b=x+w/2,s=z-d/2,t=z+d/2,k=y+h;
+    quad([a,y,s],[b,y,s],[b,k,s],[a,k,s],color);
+    quad([a,y,t],[a,y,s],[a,k,s],[a,k,t],mul(color,.5));
+    quad([b,y,s],[b,y,t],[b,k,t],[b,k,s],mul(color,.7));
+    quad([a,k,s],[b,k,s],[b,k,t],[a,k,t],mul(color,1.6));
+    quad([a,y,t],[b,y,t],[b,y,s],[a,y,s],mul(color,.5));
+  }
+  // Stacked plans in metres. Each pair of rings defines a curtain wall,
+  // including slanted or twisting glass, a setback, or a service storey.
+  const rectangle=[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]];
+  const round=Array.from({length:24},(_,i)=>[.5*Math.cos(tau*i/24),.5*Math.sin(tau*i/24)]);
+  const bevel=[[-.37,-.5],[.37,-.5],[.5,-.37],[.5,.37],[.37,.5],[-.37,.5],[-.5,.37],[-.5,-.37]];
+  function tower(x,z,w,d,angle,plan,glass,brightness,spacing=1.68,pitch=3.22){
+    const floor=r(0,64)|0,bay=r(0,128)|0;
+    function ring(y,k=1,turn=0,dx=0,dz=0,slope=0){
+      const co=Math.cos(angle+turn),si=Math.sin(angle+turn);
+      return plan.map(([a,b])=>[x+dx+(co*a*w+si*b*d)*k,y+slope*a,z+dz+(co*b*d-si*a*w)*k]);
+    }
+    function each(A,fn){A.forEach((p,i)=>fn(p,A[(i+1)%A.length],i))}
+    function wall(A,B,level=1,metal=glass){
+      let u=bay;
+      const rows=Math.max(1,Math.round((B[0][1]-A[0][1])/pitch));
+      each(A,(a,b,i)=>{
+        const j=(i+1)%A.length;
+        const width=Math.hypot(a[0]-b[0],a[2]-b[2]);
+        const cells=Math.max(1,Math.round(width/spacing));
+        quad(a,b,B[j],B[i],metal,brightness*level,cells,rows,u/128,(floor+Math.round(a[1]/pitch))/64);
+        u+=cells;
+      });
+    }
+    function band(A,c,b=.75,radius=.74){
+      each(A,(p,q)=>luminous(p,q,c,radius,b));
+    }
+    function fins(A,B,n,c,power=.45,thickness=.38){
+      each(A,(p,q,i)=>{
+        const s=B[i],t=B[(i+1)%B.length];
+        for(let j=0;j<n;j++){
+          const f=j/n;
+          beam(p.map((v,k)=>v+(q[k]-v)*f),s.map((v,k)=>v+(t[k]-v)*f),c,thickness,power);
+        }
+      });
+    }
+    function roof(A){
+      const mid=[0,0,0];
+      for(const p of A)for(let i=0;i<3;i++)mid[i]+=p[i]/A.length;
+      each(A,(p,q)=>quad(p,q,mid,mid,steel));
+    }
+    return {ring,wall,band,fins,roof};
+  }
+  const slate=[.03,.061,.099],azure=[.027,.12,.177],bronze=[.122,.084,.059],opal=[.075,.092,.153];
+  const cool=[.36,.72,1],warm=[1,.61,.29],ruby=[1,.03,.02];
+  function beacon(x,y,z,h=6){
+    box(x,y,z,.37,h,.37,steel);
+    beam([x,y,z-.24],[x,y+h,z-.24],snow,.46,.47);
+    lamp([x,y+h,z],ruby,1.63,1.7);
+  }
+  function block(x,z,w,h,trim=choose(neon)){
+    const front=z<550,faceted=r()<.26,detail=z<650;
+    const depth=w*r(.57,.97),incline=r(-.67,.68);
+    const plan=faceted?bevel:rectangle;
+    const c=choose([slate,opal,slate,azure,bronze]);
+    const t=tower(x,z,w,depth,incline,plan,c,r(.62,1.4),r(1.25,1.98),r(2.64,3.52));
+    const {ring,wall,band,fins,roof}=t;
+    const a=ring(0),b=ring(h);
+    wall(a,b);roof(b);
+    if(detail){
+      const edge=ring(h,1.013);
+      if(r()<.42)band(edge,trim,r(.38,.98),r(.41,.84));
+      if(front&&h>45){
+        const lower=ring(3,1.024),upper=ring(h,1.024);
+        // Keep lighting independent of the generator for buildings and traffic.
+        const light=dice(Math.imul(Math.round(x*100),73856093)^Math.imul(Math.round(z*100),19349663));
+        const run=light()<.39?null:lightRun(light()<.52?wash:trail,
+          (light()<.5?-1:1)*light(2.9,6.4),light(2.1,5.6),light());
+        const step=faceted?2:1;
+        for(let j=0;j<upper.length;j+=step){
+          // The four corners take turns, including the wrap from last to first.
+          if(run)run(lower[j],upper[j],trim,.75,.68,0,1,j/upper.length);
+          else luminous(lower[j],upper[j],trim,.75,.5);
+        }
       }
-      if(kind===3&&h>60){for(let j=16;j<h-8;j+=16)neon(x,y+j,w-side,1,accent,lit,4,.15)}
-    }
-  }
-  function roof(x,y,w,theme){
-    let rw=I(w*r(.35,.74)),rh=int(3,9),rx=x+int(1,Math.max(2,w-rw-1));
-    rect(rx,y-rh,rw,rh,dark);
-    rect(rx+1,y-rh+1,rw-1,1,palette[theme][2],.62);
-    if(rnd()<.66)mast(rx+I(rw*.66),y-rh,int(8,22));
-    if(rnd()<.42)rect(rx+1,y-rh-3,2,4,dark);
-  }
-  function district(far){
-    let x=-9;
-    while(x<W){
-      let dist=Math.abs(x/W-.5)*2;
-      const bw=int(far?12:16,far?27:37),th=int(0,4);
-      const h=I((far?r(33,85):r(15,52))*S*(.51+dist*1.29)),y=shore-h;
-      roof(x,y,bw,th);
-      block(x,y,bw,h,th,int(0,4),far,rnd()>(far?.62:.38));
-      x+=bw+int(-3,4);
-    }
-  }
-  district(true);
-  function bake(){
-    town.globalAlpha=1;town.globalCompositeOperation='lighter';
-    town.drawImage(light.canvas,0,0);town.globalCompositeOperation='source-over';
-    light.clearRect(0,0,W,H);
-  }
-  bake();
-  // Stepped glass tower and an illuminated observation deck on opposite banks.
-  function steps(cx,h,w){
-    const y=shore-h, left=cx-I(w/2);
-    let parts=[[0,.34,1,3],[.75,.39,.95,0],[.17,.186,.87,3],[.59,.22,.8,1],[.34,.08,.76,2]];
-    for(let [pos,top,base,th] of parts){
-      const x=I(left+w*pos), yy=I(y+h*top), bw=I(w*.25),bh=shore-yy;
-      block(x,yy,bw,bh,th,1,false,false);
-      let accent=th===1?pink:th===2?ice:violet;
-      for(let a=1;a<bw;a+=3){
-        let hh=I(bh*r(.4,.95));
-        rect(x+a,yy,1,hh,accent,.68);
-        if(a===1||a===bw-2)neon(x+a,yy,1,hh,accent,th===1?'#ff9ada':'#a4eeff',5);
+      if(r()<.26)fins(ring(2,1.01),edge,faceted?1:3,trim,.26,.44);
+      if(front&&r()<.46){
+        const stride=choose([3.2,4,8.5]);
+        for(let y=3;y<h;y+=stride)band(ring(y,1.009),trim,.21,.45);
       }
-      neon(x,yy,bw,1,accent,'#dfffff',6);
-      for(let j=3;j<bh*.32;j+=4)rect(x,yy+j,bw,1,palette[th][1],.78);
-      if(th===2){
-        rect(x+2,yy-7,bw-4,7,'#2853a5');
-        neon(x+2,yy-7,1,7,ice,'#b8ffff');
-        neon(x+bw-3,yy-7,1,7,ice,'#d9fcff');
-        const p=x+I(bw/2);
-        mast(p,yy-7,I(h*.15));
-        neon(p,yy-I(h*.114),1,I(h*.114),ice,'#eaffff',6);
+      const crown=r(1.6,5);
+      box(x,h,z,w*.54,crown,depth*.53,steel);
+      if(front&&h>40){
+        for(let j=-2;j<=2;j++){
+          const p=[x+w*j*.086,h+crown*.43,z-depth*.27];
+          beam(p,[p[0]+w*.06,p[1],p[2]],gold,.65,.51);
+        }
       }
+      for(let k=0;k<3;k++)box(x+r(-.2,.2)*w,h+crown,z,r(1,4),r(.7,2.2),r(1.5,3),ink);
+      if(h>74&&r()<.66)beacon(x+.16*w,h+crown,z,r(2,8));
     }
-    neon(left+I(.35*w),y+h*.56,1,h*.44,pink,'#fe64bd');
   }
-  function deck(cx,h,w){
-    let y=shore-h;
-    for(let j=0;j<h;j++){
-      let p=j/h, a=I(w*(.16+.32*Math.sin(Math.min(1,p*2.3)*1.6))),x=cx-a;
-      rect(x,y+j,a*2,1,'#100936');
-      rect(x+2,y+j,a,1,'#2d1967');
-      rect(x+a*1.35,y+j,a*.5,1,'#301455');
-      if(j%3===1){
-        for(let i=2;i<2*a-1;i+=3)rect(x+i,y+j,2,1,pick(['#9e40d8','#ff74c2','#7a70eb','#ffc2b2']),r(.27,.92));
-      }
-      if(j%13===4)rect(x,y+j,a*2,1,'#ee4fbc',.84);
-      rect(x,y+j,1,1,'#ef55ff');
-      rect(cx+a-1,y+j,1,1,'#ff4e95');
-      rect(cx+1,y+j,1,1,'#fa9eff');
-    }
-    halo(cx,y+I(.23*h),w*1.4,h*.6,pink,.14);
-    neon(cx,y,1,h,pink,'#ffa9e2');
-    const dy=y+I(h*.265);
-    for(let j=0;j<6;j++)rect(cx-w*.39+j,dy+j,w*1.21-j*3,1,'#160e3c');
-    neon(cx-w*.4,dy,I(w*1.28),2,pink,'#ffcef2',9,.65);
-    neon(cx-w*.36,dy+4,I(w*1.05),1,violet,'#ffa3fb');
-    neon(cx-w*.17,y,w*.34,1,pink,'#ffcfed');
-    mast(cx,y,I(h*.16));neon(cx,y-I(h*.11),1,h*.11,pink,'#ff8ff1');
-  }
-  const k=Math.min(1.33,Math.max(.76,S*(slim?.74:1)));
-  const towerX=I(W*(slim?.87:.789)),deckX=I(W*(slim?.133:.193));
-  steps(towerX,I(H*(slim?.294:.361)),I(42*k));
-  deck(deckX,I(H*(slim?.249:.305)),I(34*k));
-  bake();
-  district(false);bake();
-  // Hand-placed silhouettes frame the open river.
-  function high(px,sy,width,th,kind){
-    let x=I(px*W-width/2), h=I(sy*H),y=shore-h;
-    roof(x,y,width,th);block(x,y,width,h,th,kind);
-    return {x,y,w:width,h};
-  }
-  if(!slim){
-    high(.261,.171,32,0,2); high(.223,.138,31,1,0);
-    high(.709,.16,33,3,0); high(.754,.128,20,2,1);
-    high(.88,.22,39,0,2); high(.12,.208,36,0,3);
-    high(.068,.27,33,2,1);high(.95,.303,39,1,2);
-    high(.985,.19,37,3,3);
-  }
-  const b1=high(slim?.006:.038,slim?.18:.227,slim?33:46,3,0);
-  const b2=high(slim?.99:.923,slim?.16:.172,slim?34:45,0,3);
-  bake();
-  // Neon marquees built from individual pixels.
-  function sign(x,y,pattern,color,glint,scale=1){
-    const w=pattern[0].length*scale,h=pattern.length*scale;
-    rect(x-3,y-3,w+6,h+6,'#070521');
-    rect(x-2,y-2,w+4,h+4,color,.2);
-    for(let j=0;j<pattern.length;j++)for(let i=0;i<pattern[j].length;i++){
-      if(pattern[j][i]==='1')rect(x+i*scale,y+j*scale,scale,scale,glint);
-    }
-    c=light;halo(x+w/2,y+h/2,w*1.3,h,color,.56);c=town;
-  }
-  if(!slim){
-    const heart=['01100110','11111111','11111111','01111110','00111100','00011000'];
-    sign(b1.x+8,b1.y+9,heart,pink,'#ff63ae',3);
-    const neonLetters=[
-      ['10001','11001','11001','10101','10011','10011','10001'],
-      ['11111','10000','10000','11110','10000','10000','11111'],
-      ['01110','10001','10001','10001','10001','10001','01110']
+
+  // A cluster of linked glass shafts, with a lit observatory and a needle.
+  function spire(x,z,h){
+    // Keep the footprint order stable for the window generator. Each shaft
+    // has its own signed travel time, idle time and starting phase.
+    const shafts=[
+      [-14,  8,24,.77, -4.70,5.50,.11],
+      [ 13, 10,21,.85,  3.72,3.13,.59],
+      [  0,  0,23,  1,  5.83,5.79,.46],
+      [-14, -9,15,.62,  3.35,3.10,.09],
+      [ 12,-11,14,.72,  4.81,3.82,.86],
+      [ -1,-15,15,.86, -4.24,3.57,.78]
     ];
-    let x=b2.x+6,y=b2.y-16;
-    rect(x-5,y-5,20,74,dark);
-    neon(x-4,y-4,18,1,pink,'#ff7ab7');
-    neon(x-4,y+68,18,1,pink,'#ff7ab7');
-    neon(x-4,y-4,1,72,pink,'#ff7ab7');
-    neon(x+13,y-4,1,72,pink,'#ff7ab7');
-    [0,1,2,0].forEach((n,i)=>sign(x,y+17*i,neonLetters[n],pink,'#ff98d4',2));
+    for(const [dx,dz,w,k,travel,rest,phase] of shafts){
+      const top=k*h;
+      const {ring,wall,band,fins,roof}=tower(x+dx,z+dz,w,w*.94,-.29,bevel,azure,1.14,1.34,3.12);
+      wall(ring(0),ring(top));roof(ring(top));
+      const crown=k===1?snow:ice;
+      const foot=ring(7,1.04),rim=ring(top,1.04);
+      const sweep=lightRun(sliver,travel,rest,phase);
+      // Opposite edges are half a cycle apart. Keep the narrow bevels dim
+      // and steady so neighbouring strips don't merge into a bright wall.
+      for(const i of [0,1])sweep(foot[i],rim[i],ice,1.1,1.04,0,1,i*.5);
+      for(const i of [2,7])luminous(foot[i],rim[i],cool,.8,.42);
+      fins(ring(3,1.025),ring(top,1.025),1,cool,.35,.63);
+      fins(ring(top-12,1.035),ring(top,1.035),3,crown,.68,.6);
+      band(ring(top,1.04),snow,1,.84);
+      for(let y=16;y<top-8;y+=25.5)band(ring(y,1.034),cool,.67,.54);
+      box(x+dx,top,z+dz,w*.46,2,w*.45,steel);
+    }
+    for(let i=0;i<4;i++){
+      const y=h+2+i*3.4;
+      box(x,y,z,10-2*i,3.4,9-2*i,azure);
+      luminous([x-5+i,y,z-4.6+i],[x+5-i,y,z-4.6+i],ice,.83,1);
+    }
+    beacon(x,h+15,z,19);
+    luminous([x,h+13,z-.4],[x,h+30,z-.4],snow,.83,1.14);
   }
-  bake();
-  // Store a row of street lights before drawing the suspension bridge.
-  rect(0,shore-6,W,6,'#0d0726');
-  for(let x=0;x<W;x+=int(2,7)){
-    rect(x,shore-int(5,12),int(2,7),7,dark);
-    const color=pick(['#ffe3a9','#ff7aa8','#71dfff','#ffbe90','#b681fb']);
-    neon(x,shore-int(2,5),int(1,4),1,color,color,4,.33);
-  }
-  const mid=I(W*.488), span=I(Math.min(W*(slim?.405:.304),H*.68)), yRoad=shore-I(H*.046);
-  const west=mid-I(span/2), east=west+span, rise=I(span*.153);
-  const start=west-I(span*.57), end=east+I(span*.56);
-  function pier(x){rect(x-4,yRoad+2,8,shore-yRoad,'#0b0829');rect(x-5,yRoad+4,10,3,'#25154b');rect(x-3,yRoad+6,1,shore-yRoad-6,'#663379')}
-  for(let x of [west,east]){
-    pier(x);
-    rect(x-2,yRoad-rise-3,5,rise+5,'#1b1146');
-    neon(x-2,yRoad-rise-3,1,rise+5,violet,'#d7beff',5);
-    neon(x+2,yRoad-rise-3,1,rise+5,pink,'#ffa7f0',4);
-    neon(x-1,yRoad-rise-4,3,1,'#ff416a','#ffd9ce');
-    beacons.push([x,yRoad-rise-4,1]);
-  }
-  for(let x=start;x<=end;x++){
-    let f=x<west?(x-west)/(west-start):x>east?(x-east)/(end-east):2*(x-west)/span-1;
-    const d=x<west||x>east?(1-Math.abs(f))**2:f*f;
-    const y=I(yRoad-3-(rise-2)*d);
-    if(x%4===0)rect(x,y,1,yRoad-y,'#ed8eff',.79);
-    rect(x,y,1,1,'#ffb7ff');
-    if(x%3===0)neon(x,y,1,1,'#ff39c0','#fff0d3',4,.52);
-    if(x%23===0){rect(x,yRoad-4,1,5,'#653882');neon(x,yRoad-4,1,1,amber,'#fff1bc',3,.55)}
-  }
-  [start+8,end-8].forEach(pier);
-  rect(start,yRoad,end-start,5,dark);
-  neon(start,yRoad,end-start,1,pink,'#ff9dcc',6,.43);
-  neon(start,yRoad+3,end-start,1,blue,'#74bdff',4,.36);
-  for(let x=start;x<end;x+=4)rect(x,yRoad+2,2,1,'#b958ff',.73);
-  for(let x=0;x<W;x+=int(1,7))rect(x,shore-1,int(1,8),1,pick(['#494799','#a63da5','#259ad6','#ffba86']));
-  bake();
-  // Break the reflection into short, displaced ribbons on the water.
-  c=shadow;
-  const water=H-shore;
-  rect(0,shore,W,water,grad(shore,H,[[0,'#301658'],[.38,'#150e3a'],[1,'#05061d']]));
-  const mirror=layer(W,water);
-  mirror.save();mirror.scale(1,-1);mirror.drawImage(town.canvas,0,0,W,shore,0,-I(shore*.92),W,I(shore*.92));mirror.restore();
-  for(let y=0;y<water;y++){
-    let f=y/water;
-    for(let j=0;j<W;){
-      const len=int(3,14+f*24),ox=I(r(-1,1)*(2+f*19)),oy=I(r(-1,1)*(2+f*7));
-      c.globalAlpha=r(.31,.85)*(1-.84*f);
-      c.drawImage(mirror.canvas,j+ox,y+oy,W-j<len?W-j:len,1,j,shore+y,W-j<len?W-j:len,1);
-      j+=len;
+
+  // A twisting triangular tower with gently rounded corners.
+  function helix(x,z,h){
+    const outline=round.map(([a,b],i)=>{
+      const f=1+.126*Math.sin(3*tau*i/round.length);
+      return [a*f,b*f];
+    });
+    const {ring,wall,band,fins,roof}=tower(x,z,62,48,-.8,outline,opal,1.06,1.85,h/48);
+    const shell=(f,k=1)=>ring(f*h,k*(1-.43*f),f*1.85,7*f,0,16*f**5);
+    const fall=lightRun(wash,-6.35,3.85,.64);
+    for(let i=0;i<24;i++){
+      const a=i/24,b=(i+1)/24;
+      wall(shell(a),shell(b),i===23?.13:1);
+      const c=i>20?rose:violet;
+      fins(shell(a,1.012),shell(b,1.012),1,c,i>21?.89:.3,.53);
+      band(shell(b,1.018),c,i%5===3?.81:.28,.51);
+      const bottom=shell(a,1.025),top=shell(b,1.025);
+      for(const j of [0,4,8,12,16,20])fall(bottom[j],top[j],rose,1.18,1.07,a,b,j/24);
     }
-    for(let i=0;i<W/17;i++){
-      let x=int(0,W),l=int(1,10+f*14);
-      rect(x,shore+y,l,1,rnd()<.65?'#090622':'#613697',r(.12,.61)*(1-f*.84));
-    }
+    roof(shell(1));band(shell(1,1.03),[1,.54,.75],1.35,1.17);
+    const p=shell(1)[0];beacon(...p,3);
   }
-  for(let i=0;i<W*.38;i++){
-    let x=int(0,W),col=pick([violet,blue,pink,'#9e67f8','#4862fa']);
-    if(Math.abs(x-towerX)<18||Math.abs(x-deckX)<12||x<W*.125)col=pick([ice,pink,blue]);
-    let h=I(r(.09,.94)*water);
-    halo(x,shore,7,h,col,.086);
-    for(let j=0;j<10;j++){
-      let y=rnd()**1.6*h,f=y/water,xx=x+r(-1,1)*(f*14+2),ww=int(1,4+f*12);
-      if(j<4)ripples.push([xx,shore+I(y),ww,col,r(0,7),r(.14,.76)*(1-.82*f)]);
-      else rect(xx,shore+y,ww,1,col,r(.06,.65)*(1-.87*f));
+
+  // Rounded terraced hotel with warm recessed balcony strips and a rooftop lantern.
+  function hotel(x,z,w,h,tint){
+    const {ring,wall,band,roof}=tower(x,z,w,w*.66,.25,round,bronze,1.09,1.8,3.2);
+    const k=f=>1-.21*f+.078*Math.sin(f*6);
+    for(let i=0;i<4;i++){
+      const a=i/4,b=(i+1)/4;
+      wall(ring(h*a,k(a)),ring(h*b,k(b)));
+      const rows=Math.round(h/13);
+      for(let j=1;j<=rows;j++){
+        const f=a+.25*j/rows;
+        band(ring(f*h,k(f)+.023),tint,j===rows?.93:.26,j===rows?.74:.52);
+      }
+    }
+    // Curved marquee at the hotel sky bar. UVs continue across glass facets.
+    const low=ring(h-14,k(1)+.063),high=ring(h-5,k(1)+.063);
+    const orbit=lightRun(wash,x<0?10.4:tint===cool?-13.7:8.9,0,.18);
+    for(let i=0;i<low.length;i++){
+      const j=(i+1)%low.length;
+      quad(low[i],low[j],high[j],high[i],tint,x<0?-29:-30,16,64,i/8,0);
+      orbit(high[i],high[j],tint,1,.85,i/high.length,(i+1)/high.length);
+    }
+    roof(ring(h,k(1)));
+    wall(ring(h,.56),ring(h+5,.56),1.6);
+    band(ring(h+5,.61),gold,1.2,.78);
+  }
+  function prism(x,z,w,h,tint){
+    const {ring,wall,band,fins,roof}=tower(x,z,w,.77*w,.31,rectangle,slate,1,1.74,3.56);
+    const cap=ring(h,.73,0,0,0,-24);
+    wall(ring(0),ring(h-18,.77));wall(ring(h-18,.77),cap,.24,azure);roof(cap);
+    fins(ring(1,1.017),ring(h,.744,0,0,0,-24),8,cool,.35,.49);
+    band(ring(h,.75,0,0,0,-24),snow,.98,1.06);
+    const trace=x<0?lightRun(trail,-5.2,3.4,.77):lightRun(pair,3.7,3.1,.16);
+    for(let f=0;f<4;f++){
+      const e=(f+1)%4;
+      let p=ring(2,1.02)[f];
+      for(let i=1;i<=5;i++){
+        const q=ring(2+(h-20)*i/5,1.02-.23*i/5)[i%2===0?f:e];
+        trace(p,q,tint,1.12,.9,(i-1)/5,i/5,f/4);p=q;
+      }
     }
   }
-  c.globalAlpha=1;
-  c=foreground;
-  rect(0,shore,W,water,grad(shore,H,[[0,'#05031b00'],[.47,'#04021718'],[1,'#020116be']]));
-  function skyFrame(ctx,t){
-    ctx.drawImage(sky.canvas,0,0);
-    for(const [x,y,p] of stars){
-      ctx.globalAlpha=.35+.32*Math.sin(2*t+p);ctx.fillStyle='#fff';ctx.fillRect(x,y,1,1);
+
+  // Silhouettes recede into the valley at the centre of the frame.
+  for(let row=0;row<4;row++){
+    for(let x=-1150;x<1150;){
+      const w=r(13,46),z=r(610,700)+row*135;
+      const spread=Math.min(1,Math.abs(x)/370);
+      block(x,z,w,r(52,102)+spread*r(29,96));
+      x+=w+r(2,12);
     }
-    ctx.globalAlpha=1;
-    let p=(t+4)%14;
-    if(p<1.24){
-      let x=W*(.68-p*.19),y=H*(.055+p*.139);
-      for(let j=0;j<37;j++){ctx.globalAlpha=(1-j/37)*Math.sin(PI*p/1.24);ctx.fillStyle='#bddfff';ctx.fillRect(I(x+j*1.3),I(y-j*H/W*.96),2,1)}
-    }
-    ctx.globalAlpha=1;
   }
-  function cityFrame(ctx,t){
-    ctx.drawImage(town.canvas,0,0);
-    for(let [x,y,color,p] of lamps){
-      ctx.fillStyle=color;ctx.globalAlpha=.31+.3*Math.sin(t*1.46+p);ctx.fillRect(x,y,1,1);
-    }
-    for(let [x,y,p] of beacons){
-      ctx.globalAlpha=Math.max(0,Math.cos(t*2.6+p))**6;
-      ctx.fillStyle='#ff3465';ctx.fillRect(x-1,y,3,1);ctx.fillStyle='#fff';ctx.fillRect(x,y,1,1);
-    }
-    ctx.globalAlpha=1;
-    for(let j=0;j<14;j++){
-      const p=(j*.171+(j%2?1:-1)*t*.08+1000)%1;
-      const x=I(start+(end-start)*p);
-      ctx.fillStyle=j%2?'#fff8aa':'#ff576d';ctx.fillRect(x,yRoad-1,3,1);
-    }
-    ctx.drawImage(shadow.canvas,0,0);
-    ctx.globalCompositeOperation='lighter';
-    for(let [x,y,w,col,p,a] of ripples){
-      ctx.globalAlpha=a*(.56+.44*Math.sin(p+t*2.7));
-      ctx.fillStyle=col;ctx.fillRect(I(x+Math.sin(t*1.82+p)*w*.68),y,w,1);
-    }
-    ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+  for(let x=-800;x<800;){
+    const w=r(16,39);
+    block(x,r(527,570),w,r(32,78)+Math.min(1,Math.abs(x)/225)*r(6,66));
+    x+=w+r(4,14);
   }
-  return {skyFrame,cityFrame,shade:foreground.canvas};
+  spire(-246,474,174);
+  helix(257,478,163);
+  prism(-366,470,44,138,cool);
+  prism(163,479,40,119,ice);
+  hotel(-160,469,55,113,warm);
+  hotel(377,478,49,119,cool);
+  hotel(87,478,40,73,warm);
+  for(const building of [
+    [-463,473,39,92],[-408,489,26,88],[-321,471,32,73,gold],
+    [-299,464,17,92,ice],[-212,479,32,85,violet],[-116,473,25,61],
+    [-81,471,25,80,peach],[-52,464,24,38],[-14,488,21,43,ice],
+    [28,473,35,53],[59,478,17,42],[124,480,21,80,rose],[200,477,23,84],
+    [229,467,25,106,gold],[319,471,28,98],[346,469,18,76],[430,479,41,162]
+  ])block(...building);
+  for(let x=-640;x<640;){
+    const w=r(9,26);
+    block(x,r(426,433),w,r(9,31)+Math.min(1,Math.abs(x)/180)*r(0,30),choose([warm,ice,snow,peach]));
+    x+=w+4;
+  }
+  // A second, more distant row bridges gaps between the nearby towers.
+  for(const [x,z,w,h] of [
+    [-492,769,48,180],[-401,697,31,186],[-302,655,20,154],
+    [-257,755,41,128],[-185,667,26,146],[-150,747,25,113],[-103,667,18,91],
+    [-47,778,41,111],[47,713,25,88],[85,699,35,124],[195,767,32,154],
+    [307,704,31,170],[485,722,39,191]
+  ]){
+    block(x,z,w,h,snow);
+    beacon(x,h,z,9);
+  }
+  // Illuminated sky lobbies, antennas and parapets break up the distant roofline.
+  for(const [x,z,w,h] of [[-337,590,22,134],[-117,580,17,105],[-17,622,25,94],[85,620,21,98],[288,577,19,131]]){
+    const {ring,wall,band,fins,roof}=tower(x,z,w,w*.8,.47,bevel,slate,.92,1.38,2.9);
+    wall(ring(1),ring(h));roof(ring(h));
+    wall(ring(h,.82),ring(h+5,.82),1.65);
+    fins(ring(h-6,1.02),ring(h,1.02),2,gold,.43,.45);
+    band(ring(h+5,.84),warm,.93,.7);
+    for(const side of [-1,1])beacon(x+side*w*.25,h+5,z,side===1?7:3);
+  }
+  box(0,-1,415,1360,4,10,ink);
+  for(let x=-615;x<615;x+=r(2,5.7)){
+    lamp([x,r(2.6,5.4),409],choose([peach,gold,snow,ice]),r(1.6,3.1),r(.64,1.5));
+  }
+  // Lamp posts and the dark canopy of a riverside walk.
+  for(let x=-490;x<491;x+=5){
+    const y=r(3.8,6.9),w=r(1.9,4.1);
+    box(x,1,406,.28,y,.32,ink);
+    for(let i=0;i<7;i++){
+      const a=i*Math.PI/7,b=(i+1)*Math.PI/7;
+      quad([x-w,y-1,406],[x+w,y-1,406],
+        [x+w*Math.cos(a),y+Math.sin(a)*r(1.3,2.9),405.8],
+        [x+w*Math.cos(b),y+Math.sin(b)*r(1.3,2.9),405.8],ink);
+    }
+    if(x%10===0)lamp([x,5,405],gold,2.6,1.85);
+  }
+  waterfrontAds({quad,box,beam,lamp,chase,rand:dice(347)});
+  // The suspension bridge approaches the camera at an angle.
+  const road=(x,y,z=0)=>[x,y,239-x*.52+z], deck=11.5;
+  const girder=[.058,.043,.075],coral=[1,.33,.31],pink=[1,.17,.48];
+  const arc=x=>x< -68 ? 15+36*((x+172)/104)**2 :
+    x>50 ? 15+36*((x-154)/104)**2 : 16+35*((x+9)/59)**2;
+  quad(road(-340,deck,-5),road(220,deck,-5),road(220,deck,5),road(-340,deck,5),steel);
+  quad(road(-340,deck-2,-5),road(220,deck-2,-5),road(220,deck,-5),road(-340,deck,-5),girder);
+  for(let i=-330;i<220;i+=3){
+    beam(road(i,9.6,-5.1),road(i+1.5,11.3,-5.1),peach,.36,.68);
+    beam(road(i+1.5,11.3,-5.1),road(i+3,9.6,-5.1),peach,.36,.68);
+  }
+  for(const x of [-68,50]){
+    const z=road(x,0)[2];
+    box(x,-1,z,9,3.6,20,steel);
+    box(x,2.5,z,6,2.4,16,girder);
+    for(const dz of [-6,6]){
+      box(x,3,z+dz,4.3,6.3,4,[.125,.051,.084]);
+      box(x,3,z+dz,3.7,50,3.5,[.23,.076,.105]);
+      box(x,52.6,z+dz,3.9,1,3.7,steel);
+      for(const dx of [-1.74,1.74])
+        luminous([x+dx,4,z+dz-1.8],[x+dx,53,z+dz-1.8],coral,.87,.88);
+      for(let rib=-1;rib<=1;rib++){
+        const l=x+rib*.83;
+        box(l,10,z+dz-1.8,.23,42,.24,[.135,.055,.061]);
+        beam([l,12,z+dz-1.96],[l,52,z+dz-1.96],peach,.44,.21);
+      }
+      box(x,52.8,z+dz,2.9,1.2,3,steel);
+      lamp([x,54.4,z+dz],rose,3.1,1.33);
+      lamp([x,4,z+dz-2],ice,5,1.7);
+      for(let i=0;i<9;i++)beam([x-1.7,6+i*5.2,z+dz-1.82],[x+1.7,6+i*5.2,z+dz-1.82],coral,.5,.5);
+    }
+    for(let y of [7,27,39,48.5]){
+      box(x,y,z,3,2,12,girder);
+      luminous([x-1.6,y,z-6],[x-1.6,y,z+6],pink,.7,.8);
+    }
+  }
+  for(const z of [-4.7,4.7]){
+    for(let x=-172;x<154;x+=1){
+      const p=road(x,arc(x),z),q=road(x+1,arc(x+1),z);
+      chase(p,q,z<0?pink:coral,z<0?1.14:.85,.94);
+      if(x%3===0){
+        beam(p,road(x,deck,z),z<0?coral:pink,.45,z<0?.66:.42);
+        lamp(p,gold,1.46,.86);
+      }
+    }
+  }
+  for(let x=-320;x<200;x+=17){
+    if(Math.min(Math.abs(x+68),Math.abs(x-50))>6&&(x< -68||x>50)){
+      box(x,-1,road(x,0)[2],1.85,11,8,steel);
+      const z=road(x,0)[2];
+      box(x,0,z,3.5,1.4,9,steel);
+      box(x,8,z,3.5,1.5,8.9,girder);
+      luminous(road(x-1.6,8.4,-4.55),road(x+1.6,8.4,-4.55),violet,.98,.96);
+      lamp(road(x,7.83,-4.7),violet,5,.74);
+    }
+  }
+  for(let x=-315;x<200;x+=7){
+    beam(road(x,deck,-5.1),road(x,14.6,-5.1),steel,.8,.94);
+    lamp(road(x,14.6,-5.2),gold,2.33,1.51);
+  }
+  for(const [y,c] of [[9.5,violet],[11.3,rose],[11.7,gold]])
+    chase(road(-334,y,-5.3),road(211,y,-5.3),c,.81,.85);
+  const cars=Array.from({length:107},(_,i)=>[r(0,464),r(4.5,10.1)*(i%2?1:-1)]);
+  function traffic(time,add){
+    for(const [start,speed] of cars){
+      const x=((start+speed*time)%464+464)%464-282;
+      const p=road(x,12,speed>0?-2:2);
+      const tint=speed>0?snow:[1,.08,.025];
+      add(p,road(x+speed*.16,12,speed>0?-2:2),tint,.78,.93,0);
+      add(p,p,tint,4.2,.72,1);
+    }
+  }
+  return {mesh:new Float32Array(mesh),wires:new Float32Array(wires),leds:new Float32Array(leds),traffic};
 }
